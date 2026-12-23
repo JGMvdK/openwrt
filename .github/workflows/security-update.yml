@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       need: ${{ steps.check.outputs.need }}
-      kernel: ${{ steps.check.outputs.kernel }}
+      kernel: ${{ steps.update.outputs.kernel }}
       upstream: ${{ steps.check.outputs.upstream }}
       reason: ${{ steps.check.outputs.reason }}
     steps:
@@ -38,6 +38,7 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: ci/.github/security/check.sh openwrt
       - name: Merge upstream and bump the kernel
+        id: update
         if: steps.check.outputs.need == 'true'
         env:
           UPSTREAM: ${{ steps.check.outputs.upstream }}

@@ -31,8 +31,10 @@ else
 	if [ -n "$urgent" ]; then
 		need=true reason="new high or critical advisories: $(tr '\n' ' ' <<<"$urgent")"
 	elif [ "$age" -ge 7 ]; then
+		# kernel.org mirrors can lag: an older listing is not a new kernel.
+		newest=$(printf '%s\n' "$latest" "$old_kernel" | sort -V | tail -1)
 		fixes=$(git log --oneline -i -E --grep='CVE-|security|vulnerab' "$old_up..$upstream" -- package | wc -l)
-		if [ "$latest" != "$old_kernel" ] || [ "$fixes" -gt 0 ]; then
+		if [ "$newest" != "$old_kernel" ] || [ "$fixes" -gt 0 ]; then
 			need=true reason="kernel $old_kernel -> $latest, $fixes security related package commits"
 		fi
 	fi

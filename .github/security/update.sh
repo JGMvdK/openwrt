@@ -55,3 +55,5 @@ apply() (
 apply qualcommax & a=$!; apply x86 & b=$!
 wait $a; wait $b
 echo "all kernel patches apply to $version"
+# The tree can be ahead of the requested version, so report what is really built.
+echo "kernel=$version" >>"${GITHUB_OUTPUT:-/dev/stdout}"
