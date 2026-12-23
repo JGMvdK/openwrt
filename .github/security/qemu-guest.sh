@@ -73,7 +73,7 @@ check "encrypted mesh carries a VLAN" ping -c3 -W2 10.99.7.2
 check "mesh carries full size frames" ping -c3 -s 1472 -W2 10.99.7.2
 check "firewall ruleset is valid" fw4 check
 for s in dnsmasq odhcpd rpcd uhttpd dropbear network; do check "$s runs" sh -c "/etc/init.d/$s status | grep -q running"; done
-check "optional tools are installed" sh -c 'for t in pppoe-server igmpproxy etherwake ttyd tcpdump iperf3 htop; do command -v $t || exit 1; done'
+check "optional tools are installed" sh -c 'for t in curl pppoe-server igmpproxy etherwake ttyd tcpdump iperf3 htop; do command -v $t || exit 1; done'
 check "WAN input is rejected" sh -c 'nft list chain inet fw4 input_wan | grep -q reject_from_wan'
 dmesg | grep -E 'BUG:|Oops|Call Trace|WARNING: CPU|refcount_t' && bad "kernel log is clean" || ok "kernel log is clean"
 logread | grep -E 'crash loop|segfault' && bad "no crashing services" || ok "no crashing services"
