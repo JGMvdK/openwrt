@@ -40,4 +40,4 @@ P
 pass=$(grep -c ^PASS "$w/result") fail=$(grep -c ^FAIL "$w/result")
 echo "$pass passed, $fail failed"
 # A guest script that died early must not count as success.
-if [ "$fail" -gt 0 ] || [ "$pass" -lt 21 ]; then tail -60 "$w/serial"; exit 1; fi
+if [ "$fail" -gt 0 ] || [ "$pass" -lt 22 ]; then tail -60 "$w/serial"; exit 1; fi
