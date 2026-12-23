@@ -27,7 +27,8 @@ jobs:
     outputs:
       need: ${{ steps.check.outputs.need }}
       kernel: ${{ steps.update.outputs.kernel }}
-      upstream: ${{ steps.check.outputs.upstream }}
+      upstream: ${{ steps.update.outputs.upstream }}
+      held: ${{ steps.update.outputs.held }}
       reason: ${{ steps.check.outputs.reason }}
     steps:
       - uses: actions/checkout@v7
@@ -152,6 +153,7 @@ jobs:
           KERNEL: ${{ needs.update.outputs.kernel }}
           UPSTREAM: ${{ needs.update.outputs.upstream }}
           REASON: ${{ needs.update.outputs.reason }}
+          HELD: ${{ needs.update.outputs.held }}
         run: |
           set -euo pipefail
           cat >notes.md <<N
@@ -159,6 +161,7 @@ jobs:
           **NSS offload, Wi-Fi drivers and flashing are not tested on real hardware.**
 
           Reason: $REASON
+          Upstream commits held back because they conflict: $HELD
 
           \`\`\`
           kernel: $KERNEL

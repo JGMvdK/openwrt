@@ -1,16 +1,32 @@
 #!/bin/bash
-# Merge upstream and move the kernel to $3. Stops, changing nothing upstream, on any conflict.
+# Merge upstream and move the kernel to $3. When the newest upstream conflicts, merge up to the
+# last commit that does not, unless a security fix would be left out: that needs a manual update.
 # usage: update.sh <source tree> <upstream sha> <kernel version>
 set -euo pipefail
 cd "${1:?}"; upstream=${2:?} version=${3:?}
 series=${version%.*} point=${version##*.}
 export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@localhost GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@localhost
 
-if ! git merge --no-edit "$upstream" >/dev/null; then
-	echo "::error::merge conflicts, the security branch needs a manual update"
-	git diff --name-only --diff-filter=U
-	exit 1
+merges() { git merge-tree --write-tree HEAD "$1" >/dev/null 2>&1; }
+newest=$upstream
+if ! merges "$newest"; then
+	upstream=$(git merge-base HEAD "$newest")
+	for c in $(git rev-list --first-parent "$upstream..$newest"); do
+		if merges "$c"; then upstream=$c; break; fi
+	done
+	echo "::warning::upstream conflicts with the security branch, held back these commits:"
+	git log --format='  %h %s' "$upstream..$newest"
+	# merge-tree exits with 1 when there are conflicts, which is what is wanted here.
+	{ git merge-tree --write-tree --name-only --no-messages HEAD "$newest" || true; } |
+		sed '1d; s/^/  conflict: /'
+	missed=$(git log --format='  %h %s' -i -E --grep='CVE-|security|vulnerab' "$upstream..$newest")
+	if [ -n "$missed" ]; then
+		echo "::error::security fixes are among them, the security branch needs a manual update"
+		echo "$missed"
+		exit 1
+	fi
 fi
+git merge --no-edit "$upstream" >/dev/null
 
 details=target/linux/generic/kernel-$series
 old=$(sed -n "s/^LINUX_VERSION-$series = \.//p" "$details")
@@ -55,5 +71,6 @@ apply() (
 apply qualcommax & a=$!; apply x86 & b=$!
 wait $a; wait $b
 echo "all kernel patches apply to $version"
-# The tree can be ahead of the requested version, so report what is really built.
-echo "kernel=$version" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+# This can differ from what was requested, so report what is really built.
+printf '%s\n' "kernel=$version" "upstream=$upstream" "held=$(git rev-list --count "$upstream..$newest")" \
+	>>"${GITHUB_OUTPUT:-/dev/stdout}"
