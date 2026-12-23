@@ -1,0 +1,34 @@
+From 35d70bf24d54bbeb6a9ab8040c222c46a07b7b59 Mon Sep 17 00:00:00 2001
+From: local <local@localhost>
+Date: Wed, 23 Dec 2026 12:02:48 +0100
+Subject: [PATCH 2/2] sqm-scripts: update hw_ppe fork to fe04f1d
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ net/sqm-scripts/Makefile | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/net/sqm-scripts/Makefile b/net/sqm-scripts/Makefile
+index 1bc872c45..5cdedc4bd 100644
+--- a/net/sqm-scripts/Makefile
++++ b/net/sqm-scripts/Makefile
+@@ -8,13 +8,14 @@
+ include $(TOPDIR)/rules.mk
+ 
+ PKG_NAME:=sqm-scripts
+-PKG_SOURCE_VERSION:=5e594b9d10ee88de8153337acc5d6973b22db849
++PKG_SOURCE_VERSION:=fe04f1d152f35c92c3c4f20d47552b2bebcd2f60
+ PKG_VERSION:=1.8.0
+ PKG_RELEASE:=1
++PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-$(PKG_SOURCE_VERSION).tar.zst
+ 
+ PKG_SOURCE_PROTO:=git
+ PKG_SOURCE_URL:=https://github.com/JuliusBairaktaris/sqm-scripts
+-PKG_MIRROR_HASH:=291d06a4ef2b607bd5b1b8f29c604bbcf5a67ece48e6c13014327c0d6cdd8f8b
++PKG_MIRROR_HASH:=6fe83d89f854b3285a771469149a7217f92ab9b6a074fc43ea463e9a0bd43de0
+ 
+ PKG_MAINTAINER:=Toke Høiland-Jørgensen <toke@toke.dk>
+ PKG_LICENSE:=GPL-2.0-only
+-- 
+2.43.0
+

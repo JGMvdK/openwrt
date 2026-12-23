@@ -1,0 +1,171 @@
+name: Security update
+
+# check (anything security relevant?) -> merge upstream and bump the kernel ->
+# build ipq807x and an x86 test image -> test the x86 one in QEMU -> release.
+# Nothing is ever flashed, and the security branch itself is only updated by hand:
+# each run starts from it and merges the newest upstream.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: security-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "0"
+
+jobs:
+  update:
+    name: Check and update
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    outputs:
+      need: ${{ steps.check.outputs.need }}
+      kernel: ${{ steps.check.outputs.kernel }}
+      upstream: ${{ steps.check.outputs.upstream }}
+      reason: ${{ steps.check.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: ci}
+      - uses: actions/checkout@v7
+        with: {ref: security, path: openwrt, fetch-depth: 0, persist-credentials: false}
+      - id: check
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: ci/.github/security/check.sh openwrt
+      - name: Merge upstream and bump the kernel
+        if: steps.check.outputs.need == 'true'
+        env:
+          UPSTREAM: ${{ steps.check.outputs.upstream }}
+          KERNEL: ${{ steps.check.outputs.kernel }}
+        run: |
+          set -euo pipefail
+          ci/.github/security/update.sh openwrt "$UPSTREAM" "$KERNEL"
+          mkdir out
+          git -C openwrt branch -f candidate HEAD
+          git -C openwrt bundle create ../out/source.bundle origin/security..candidate
+          pin() { git ls-remote "$1" "$2" | cut -f1; }
+          {
+            echo "PACKAGES=$(pin https://github.com/openwrt/packages.git refs/heads/master)"
+            echo "LUCI=$(pin https://github.com/openwrt/luci.git refs/heads/master)"
+            echo "ROUTING=$(pin https://github.com/openwrt/routing.git refs/heads/master)"
+            echo "NSS=$(pin https://github.com/JuliusBairaktaris/nss-packages.git refs/heads/ppe-nss)"
+          } | tee out/feeds.env
+          ! grep -q '=$' out/feeds.env
+      - uses: actions/upload-artifact@v7
+        if: steps.check.outputs.need == 'true'
+        with: {name: source, path: out, retention-days: 3}
+
+  build:
+    name: Build ${{ matrix.config }}
+    needs: update
+    if: needs.update.outputs.need == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 355
+    strategy:
+      matrix:
+        config: [ipq807x, x86]
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update || true
+          sudo apt-get -o Acquire::Retries=5 install -y bzip2 g++ gawk libncurses-dev make rsync python3-setuptools
+      - uses: actions/checkout@v7
+        with: {path: ci}
+      - uses: actions/checkout@v7
+        with: {ref: security, path: openwrt, fetch-depth: 0, persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {name: source, path: source}
+      - name: Prepare
+        env: {CONFIG: "${{ matrix.config }}"}
+        run: |
+          set -euo pipefail
+          git -C openwrt fetch -q --no-tags https://github.com/openwrt/openwrt.git main
+          git -C openwrt fetch -q ../source/source.bundle candidate
+          git -C openwrt checkout -q --detach FETCH_HEAD
+          ci/.github/security/prepare.sh openwrt "$CONFIG" "$PWD/source/feeds.env"
+          { echo "KBUILD_BUILD_USER=builder"; echo "KBUILD_BUILD_HOST=github"; } >>"$GITHUB_ENV"
+      - uses: actions/cache@v6
+        with:
+          path: openwrt/.ccache
+          key: ccache-${{ matrix.config }}-${{ github.run_id }}
+          restore-keys: ccache-${{ matrix.config }}-
+      - name: Download sources
+        working-directory: openwrt
+        run: for i in 1 2 3; do make -j8 download && break; sleep 10; done
+      - name: Build
+        working-directory: openwrt
+        env: {CCACHE_MAXSIZE: 3G, CCACHE_COMPILERCHECK: content}
+        run: |
+          df -h .
+          make -j"$(nproc)" || make -j1 V=s 2>&1 | tail -300
+          df -h .
+          ls bin/targets/*/*/*.manifest
+      - name: Collect
+        run: |
+          set -euo pipefail
+          mkdir images; cd openwrt/bin/targets/*/*/
+          cp ./*.manifest sha256sums config.buildinfo "$GITHUB_WORKSPACE/images/"
+          if [ "${{ matrix.config }}" = x86 ]; then
+            cp ./*-generic-ext4-combined.img.gz "$GITHUB_WORKSPACE/images/"
+          else
+            find . -maxdepth 1 -type f \( -name '*sysupgrade*' -o -name '*factory*' \) -exec cp {} "$GITHUB_WORKSPACE/images/" \;
+            ls "$GITHUB_WORKSPACE"/images/*sysupgrade* >/dev/null
+          fi
+      - uses: actions/upload-artifact@v7
+        with: {name: "images-${{ matrix.config }}", path: images, retention-days: 1, compression-level: 0}
+
+  test:
+    name: Test in QEMU
+    needs: [update, build]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: images-x86, path: images}
+      - run: |
+          sudo apt-get -o Acquire::Retries=5 update || true
+          sudo apt-get -o Acquire::Retries=5 install -y qemu-system-x86
+      - env: {KERNEL: "${{ needs.update.outputs.kernel }}"}
+        run: sudo .github/security/qemu-test.sh images/*.img.gz "$KERNEL"
+
+  release:
+    name: Release
+    needs: [update, build, test]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: images-ipq807x, path: images}
+      - uses: actions/download-artifact@v8
+        with: {name: source, path: source}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          KERNEL: ${{ needs.update.outputs.kernel }}
+          UPSTREAM: ${{ needs.update.outputs.upstream }}
+          REASON: ${{ needs.update.outputs.reason }}
+        run: |
+          set -euo pipefail
+          cat >notes.md <<N
+          Automated security build for ipq807x. The matching x86 build passed the QEMU tests.
+          **NSS offload, Wi-Fi drivers and flashing are not tested on real hardware.**
+
+          Reason: $REASON
+
+          \`\`\`
+          kernel: $KERNEL
+          upstream: $UPSTREAM
+          $(cat source/feeds.env)
+          \`\`\`
+          Source: the \`security\` branch plus \`source.bundle\`.
+          N
+          gh release create "security-$(date -u +%Y%m%d)-$GITHUB_RUN_NUMBER" -R "$GITHUB_REPOSITORY" \
+            --target security --title "Security build $(date -u +%F), kernel $KERNEL" --notes-file notes.md \
+            images/* source/source.bundle source/feeds.env
